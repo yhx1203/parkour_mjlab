@@ -13,18 +13,21 @@ setup(
     package_data={
         "deploy.php.sim2sim": ["assets/*.xml", "README.md"],
         "src.tasks.php": ["README.md"],
+        "src.tasks.cref.sensors": ["SOURCE.md", "INSTINCTMJ_LICENSE", "PBFM_LICENSE"],
+        "src.assets.motions.g1": ["*.npz", "*.json"],
         "src.assets.robots.unitree_g1": [
             "LICENSE",
             "xmls/*.xml",
             "xmls/assets/*.STL",
             "xmls/assets/*.obj",
         ],
-        "deploy.stair.sim2sim": [
-            "assets/unitree_g1/LICENSE",
-            "assets/unitree_g1/ASSET_SOURCE.md",
-            "assets/unitree_g1/*.xml",
-            "assets/unitree_g1/meshes/*.STL",
+        "deploy.cref": [
+            "bundles/v2_model_46000/manifest.json",
+            "bundles/v2_model_46000/policy.onnx",
+            "bundles/v2_model_46000/robot.zip",
         ],
+        "deploy.cref.sim2sim": ["assets/*.xml", "requirements.txt"],
+        "deploy.cref.sim2real": ["g1_real.json", "requirements.txt", "README.md"],
         "deploy.pie.sim2sim": ["assets/*.xml"],
         "src.assets.robots.unitree_go2": [
             "xmls/*.xml",
@@ -46,6 +49,7 @@ setup(
         "torchrunx",
         "tyro",
         "wandb",
+        "swanlab==0.10.3",
     ],
     extras_require={"test": ["pytest", "ruff"]},
 )

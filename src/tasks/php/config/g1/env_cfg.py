@@ -16,16 +16,14 @@ from mjlab.sensor import (
 from mjlab.tasks.tracking import mdp as tracking_mdp
 from mjlab.tasks.tracking.tracking_env_cfg import make_tracking_env_cfg
 
-from src.assets.robots.unitree_g1.g1_sphere_hand_constants import (
-    get_g1_sphere_hand_robot_cfg,
-)
+from src.assets.robots.unitree_g1.g1 import get_g1_sphere_robot_cfg
 from ... import mdp
 from ...dataset import BUNDLES, DATA_ROOT
 
 
 def php_teacher_env_cfg(skill="High-Climb", play=False):
     cfg = make_tracking_env_cfg()
-    cfg.scene.entities = {"robot": get_g1_sphere_hand_robot_cfg()}
+    cfg.scene.entities = {"robot": get_g1_sphere_robot_cfg()}
     robot = cfg.scene.entities["robot"]
     # Entity applies these overrides after spec_fn, so set the masks here.
     # Bit 1 preserves ground/self contact; bit 2 enables PHP terrain contact.
@@ -57,7 +55,7 @@ def php_teacher_env_cfg(skill="High-Climb", play=False):
     cfg.commands["motion"] = cmd
     # Registration does not require every optional bundle to be installed.
     # train/play rebind after CLI overrides, before scene construction.
-    if (DATA_ROOT / BUNDLES[skill]).is_dir():
+    if any((DATA_ROOT / BUNDLES[skill]).glob("*_motion.npz")):
         cmd.bind_scene_entities(cfg.scene)
     scan = RayCastSensorCfg(
         name="terrain_scan",

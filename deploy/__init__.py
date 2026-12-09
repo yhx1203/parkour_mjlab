@@ -1,1 +1,1 @@
-"""Standalone deployment utilities for the G1 Stair policy."""
+"""Deployment utilities for PIE, PHP and CReF."""

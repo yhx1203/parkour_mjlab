@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from collections import deque
 from collections.abc import Sequence
 
@@ -12,7 +11,6 @@ import numpy as np
 CONTROL_DT = 0.02
 PHYSICS_DT = 0.005
 PHYSICS_STEPS_PER_CONTROL = 4
-DEPTH_UPDATE_PERIOD_STEPS = 5
 
 ACTUATED_JOINT_NAMES = (
     "FL_hip_joint",
@@ -78,26 +76,6 @@ OBSERVATION_TERM_DIMS = (3, 3, 3, NUM_ACTIONS, NUM_ACTIONS, NUM_ACTIONS)
 OBS_DIM = sum(OBSERVATION_TERM_DIMS)
 PROPRIO_HISTORY_LENGTH = 10
 PROPRIO_HISTORY_DIM = OBS_DIM * PROPRIO_HISTORY_LENGTH
-
-DEPTH_RAW_WIDTH = 106
-DEPTH_HEIGHT = 60
-DEPTH_CROP_LEFT = 10
-DEPTH_CROP_RIGHT = 10
-DEPTH_WIDTH = DEPTH_RAW_WIDTH - DEPTH_CROP_LEFT - DEPTH_CROP_RIGHT
-DEPTH_HISTORY_LENGTH = 2
-DEPTH_HISTORY_SHAPE = (DEPTH_HISTORY_LENGTH, DEPTH_HEIGHT, DEPTH_WIDTH)
-DEPTH_HORIZONTAL_FOV_DEG = 87.0
-DEPTH_FOVY_DEG = 2.0 * math.degrees(
-    math.atan(
-        math.tan(math.radians(DEPTH_HORIZONTAL_FOV_DEG) * 0.5)
-        * DEPTH_HEIGHT
-        / DEPTH_RAW_WIDTH
-    )
-)
-DEPTH_MIN_M = 0.05
-DEPTH_MAX_M = 3.0
-DEPTH_CAMERA_POS = (0.345, 0.0, 0.07)
-DEPTH_CAMERA_QUAT = (0.5792280, 0.4055798, -0.4055798, -0.5792280)
 
 
 def _readonly(array: np.ndarray) -> np.ndarray:
@@ -220,112 +198,11 @@ class ProprioHistory:
         return np.ascontiguousarray(history)
 
 
-def _depth_ray_scale() -> np.ndarray:
-    focal_pixels = 0.5 * DEPTH_HEIGHT / math.tan(0.5 * math.radians(DEPTH_FOVY_DEG))
-    pixel_x = (
-        np.arange(DEPTH_RAW_WIDTH, dtype=np.float32) + 0.5 - 0.5 * DEPTH_RAW_WIDTH
-    ) / focal_pixels
-    pixel_y = (
-        np.arange(DEPTH_HEIGHT, dtype=np.float32) + 0.5 - 0.5 * DEPTH_HEIGHT
-    ) / focal_pixels
-    return np.sqrt(1.0 + pixel_y[:, None] ** 2 + pixel_x[None, :] ** 2).astype(
-        np.float32
-    )
-
-
-_Z_TO_RAY_SCALE = _readonly(_depth_ray_scale())
-_GAUSSIAN_KERNEL = np.asarray(
-    (
-        (0.07511361, 0.12384140, 0.07511361),
-        (0.12384140, 0.20417996, 0.12384140),
-        (0.07511361, 0.12384140, 0.07511361),
-    ),
-    dtype=np.float32,
-)
-_GAUSSIAN_KERNEL /= _GAUSSIAN_KERNEL.sum()
-_readonly(_GAUSSIAN_KERNEL)
-
-
-def preprocess_depth_z(depth_z: np.ndarray) -> np.ndarray:
-    """Convert a native MuJoCo optical-Z image to one PIE depth frame.
-
-    MJLab's camera renderer reports Euclidean distance along each normalized
-    pixel ray, while native ``mujoco.Renderer`` reports optical-Z.  The
-    conversion below matches the training camera before applying its 10-pixel
-    side crop, 3x3 sigma=1 Gaussian blur, clipping, and normalization.
-    """
-    depth = np.asarray(depth_z, dtype=np.float32)
-    if depth.shape != (DEPTH_HEIGHT, DEPTH_RAW_WIDTH):
-        raise ValueError(
-            f"Raw depth shape is {depth.shape}; expected "
-            f"({DEPTH_HEIGHT}, {DEPTH_RAW_WIDTH})."
-        )
-    invalid = ~np.isfinite(depth) | (depth <= 0.0)
-    ray_depth = depth * _Z_TO_RAY_SCALE
-    ray_depth[invalid] = DEPTH_MAX_M
-    ray_depth = ray_depth[:, DEPTH_CROP_LEFT : DEPTH_RAW_WIDTH - DEPTH_CROP_RIGHT]
-
-    padded = np.pad(ray_depth, ((1, 1), (1, 1)), mode="reflect")
-    windows = np.lib.stride_tricks.sliding_window_view(padded, (3, 3))
-    blurred = np.einsum("ijxy,xy->ij", windows, _GAUSSIAN_KERNEL, optimize=True)
-    normalized = np.clip(blurred, DEPTH_MIN_M, DEPTH_MAX_M) / DEPTH_MAX_M
-    result = np.ascontiguousarray(normalized[None, :, :], dtype=np.float32)
-    if result.shape != (1, DEPTH_HEIGHT, DEPTH_WIDTH):
-        raise AssertionError("Internal PIE depth shape mismatch.")
-    return result
-
-
-class DepthHistory:
-    """Two 10-Hz PIE depth frames, oldest first."""
-
-    def __init__(self, length: int = DEPTH_HISTORY_LENGTH) -> None:
-        if length <= 0:
-            raise ValueError("Depth history length must be positive.")
-        self.length = int(length)
-        self._frames: deque[np.ndarray] = deque(maxlen=self.length)
-
-    def reset(self) -> None:
-        self._frames.clear()
-
-    def append(self, frame: np.ndarray) -> None:
-        value = np.asarray(frame, dtype=np.float32).reshape(
-            1, DEPTH_HEIGHT, DEPTH_WIDTH
-        )
-        if not np.all(np.isfinite(value)):
-            raise FloatingPointError("Cannot append non-finite depth.")
-        if not self._frames:
-            for _ in range(self.length):
-                self._frames.append(value.copy())
-            return
-        self._frames.append(value.copy())
-
-    @property
-    def array(self) -> np.ndarray:
-        if len(self._frames) != self.length:
-            raise RuntimeError("Append one depth frame before reading history.")
-        result = np.concatenate(tuple(self._frames), axis=0)
-        return np.ascontiguousarray(result, dtype=np.float32)
-
-
 __all__ = [
     "ACTION_SCALE",
     "ACTUATED_JOINT_NAMES",
     "CONTROL_DT",
     "DEFAULT_JOINT_POS",
-    "DEPTH_CAMERA_POS",
-    "DEPTH_CAMERA_QUAT",
-    "DEPTH_CROP_LEFT",
-    "DEPTH_CROP_RIGHT",
-    "DEPTH_FOVY_DEG",
-    "DEPTH_HEIGHT",
-    "DEPTH_HISTORY_LENGTH",
-    "DEPTH_HISTORY_SHAPE",
-    "DEPTH_MAX_M",
-    "DEPTH_MIN_M",
-    "DEPTH_RAW_WIDTH",
-    "DEPTH_UPDATE_PERIOD_STEPS",
-    "DEPTH_WIDTH",
-    "DepthHistory",
     "JOINT_ARMATURE",
     "JOINT_DAMPING",
     "JOINT_EFFORT_LIMIT",
@@ -340,7 +217,6 @@ __all__ = [
     "PROPRIO_HISTORY_LENGTH",
     "ProprioHistory",
     "build_proprioception",
-    "preprocess_depth_z",
     "projected_gravity",
     "quaternion_wxyz_to_rotation",
 ]

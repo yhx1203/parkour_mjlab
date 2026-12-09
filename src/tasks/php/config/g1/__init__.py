@@ -1,6 +1,6 @@
 """Register one PHP teacher per skill bundle."""
 
-from mjlab.rl import MjlabOnPolicyRunner
+from src.rl.runner import ProjectOnPolicyRunner
 from mjlab.tasks.registry import register_mjlab_task
 
 from ...dataset import BUNDLES
@@ -16,13 +16,14 @@ for skill in BUNDLES:
         env_cfg=php_teacher_env_cfg(skill),
         play_env_cfg=php_teacher_env_cfg(skill, play=True),
         rl_cfg=php_teacher_runner_cfg(skill),
-        runner_cls=MjlabOnPolicyRunner,
+        runner_cls=ProjectOnPolicyRunner,
     )
 
-register_mjlab_task(
-    task_id="Unitree-G1-PHP-Student",
-    env_cfg=php_student_env_cfg(),
-    play_env_cfg=php_student_env_cfg(play=True),
-    rl_cfg=php_student_runner_cfg(),
-    runner_cls=PhpStudentRunner,
-)
+for legacy in (False, True):
+    register_mjlab_task(
+        task_id="Unitree-G1-PHP-Student" + ("-LegacyDepth" if legacy else ""),
+        env_cfg=php_student_env_cfg(legacy_depth=legacy),
+        play_env_cfg=php_student_env_cfg(play=True, legacy_depth=legacy),
+        rl_cfg=php_student_runner_cfg(),
+        runner_cls=PhpStudentRunner,
+    )

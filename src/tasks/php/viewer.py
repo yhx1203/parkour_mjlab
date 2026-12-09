@@ -15,7 +15,7 @@ class PhpViserPlayViewer(ViserPlayViewer):
             # Student camera omits the torso/head visuals (physics group 4).
             # In the external viewer these are ordinary robot visuals: attach
             # their handles to the G2 visibility toggle without changing either
-            # the MuJoCo model or the camera's enabled_geom_groups=(0, 2).
+            # the MuJoCo model or the policy camera's visibility mask.
             robot_bodies = {int(i) for i in env.scene["robot"].indexing.body_ids}
             handles = self._scene.mesh_handles_by_group
             for key in tuple(handles):
@@ -64,11 +64,10 @@ class PhpViserPlayViewer(ViserPlayViewer):
         self._php_depth = None
         if "student_depth" in self.env.unwrapped.obs_buf:
             with self._server.gui.add_folder("PHP Student depth"):
-                self._server.gui.add_markdown(
-                    "Policy input after preprocessing and latency; display maps [-0.5, 0.5] to grayscale."
-                )
+                _, channels, height, width = env.obs_buf["student_depth"].shape
                 self._php_depth = self._server.gui.add_image(
-                    np.zeros((174, 261, 3), dtype=np.uint8), label="58 × 87 depth"
+                    np.zeros((height * 3, width * 3, 3), dtype=np.uint8),
+                    label=f"Newest policy frame ({channels} × {height} × {width})",
                 )
 
     def _update_camera_feeds(self, sim, has_pending_updates):
@@ -136,8 +135,10 @@ class PhpViserPlayViewer(ViserPlayViewer):
         if now < self._php_next_depth_update and index == self._php_depth_env:
             return
         if self._php_depth is not None:
-            depth = env.obs_buf["student_depth"][index, 0].detach()
-            grey = ((depth + 0.5).clamp(0, 1).cpu().numpy() * 255).astype(np.uint8)
+            depth = env.obs_buf["student_depth"][index, -1].detach()
+            if depth.dtype != torch.uint8:
+                depth = ((depth + 0.5).clamp(0, 1) * 255).byte()
+            grey = depth.cpu().numpy()
             self._php_depth.image = np.repeat(
                 np.repeat(np.repeat(grey[..., None], 3, axis=2), 3, axis=0), 3, axis=1
             )

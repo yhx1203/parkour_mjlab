@@ -1,20 +1,23 @@
 """Compare complete Student inputs at identical states in MJLab and native MuJoCo.
 
-Requires the five PHP motion bundles and a CUDA device. No trained policy needed.
+Requires the five PHP motion bundles. No trained policy needed.
 """
 
+import argparse
 import json
+from pathlib import Path
 
 import mujoco
 import numpy as np
 import torch
 
-from .policy_runtime import COMMAND_NAMES, build_proprioception, preprocess_depth_z
+from src.sensors import cref_depth
+from .policy_runtime import COMMAND_NAMES, build_proprioception
 from .scene import DepthCamera, build_scene, initialize
 
 
 @torch.inference_mode()
-def main():
+def main(dataset_dir=None, device=None):
     from mjlab.envs import ManagerBasedRlEnv
     from src.tasks.php.config.g1.student_env_cfg import php_student_env_cfg
     from src.tasks.php.dataset import BUNDLES, VELOCITY_COMMAND_NAMES
@@ -23,8 +26,15 @@ def main():
     torch.set_num_threads(2)
     assert tuple(VELOCITY_COMMAND_NAMES) == COMMAND_NAMES
     cfg = php_student_env_cfg(play=True)
+    if dataset_dir is not None:
+        cfg.commands["motion"].dataset_dir = str(
+            Path(dataset_dir).expanduser().resolve()
+        )
+        cfg.commands["motion"].bind_scene_entities(cfg.scene)
     cfg.commands["motion"].debug_vis = False
-    env = ManagerBasedRlEnv(cfg, device="cuda:0")
+    env = ManagerBasedRlEnv(
+        cfg, device=device or ("cuda:0" if torch.cuda.is_available() else "cpu")
+    )
     results = []
     try:
         env.reset()
@@ -63,6 +73,7 @@ def main():
                 )
                 env.sim.forward()
                 env.scene.update(env.step_dt)
+                env.scene["depth_camera"].reset(ids)
                 env.sim.sense()
                 env.observation_manager.reset()
                 obs = env.observation_manager.compute()
@@ -83,15 +94,19 @@ def main():
                 )
                 camera = DepthCamera(model, b)
                 try:
-                    depth = preprocess_depth_z(
-                        camera.capture(data), contract["gaussian_blur"]
-                    )
+                    depth = cref_depth.CReFDepthHistory().push(camera.capture(data))
                 finally:
                     camera.close()
-                expected_depth = obs["student_depth"].cpu().numpy()
+                expected_depth = (
+                    obs["student_depth"].cpu().numpy().astype(np.float32) / 255.0
+                )
                 errors = np.abs(depth - expected_depth)
                 # Allow rare silhouette-edge differences between CPU mesh and Warp rays.
-                assert np.quantile(errors, 0.999) < 0.002, (skill, frame, errors.max())
+                assert np.quantile(errors, 0.999) <= 1 / 255 + 1e-6, (
+                    skill,
+                    frame,
+                    errors.max(),
+                )
                 assert errors.max() < 0.03, (skill, frame, errors.max())
                 result = {
                     "skill": skill,
@@ -103,11 +118,14 @@ def main():
                 results.append(result)
                 print(json.dumps(result), flush=True)
         print(
-            f"PASS: complete 104-D proprio and 58x87 depth alignment at {len(results)} states"
+            f"PASS: complete 104-D proprio and 8x18x32 depth alignment at {len(results)} states"
         )
     finally:
         env.close()
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dataset-dir", type=Path)
+    parser.add_argument("--device")
+    main(**vars(parser.parse_args()))

@@ -28,6 +28,12 @@ cd parkour_mjlab
 pip install -e .
 ```
 
+## Training logs
+
+PIE, PHP and CReF use SwanLab in online mode by default. Run `swanlab login`
+once before online training. For an offline run, add `--agent.swanlab-mode offline`.
+Use `--agent.swanlab-project NAME` to choose a project.
+
 ## Tasks
 
 ### 🐕 Go2
@@ -38,15 +44,14 @@ pip install -e .
 Train
 
 ```bash
-python scripts/train.py Unitree-Go2-PIE \
-  --agent.run-name stairs
+python scripts/train.py Unitree-Go2-PIE
 ```
 
 Play
 
 ```bash
 python scripts/play.py \
-  --checkpoint-file logs/rsl_rl/go2_pie/model_8000.pt \
+  --checkpoint-file 'logs/rsl_rl/go2_pie/<run>/model_<iteration>.pt' \
   --viewer viser \
   --network-depth-vis \
   --terrain-level 9 \
@@ -54,11 +59,11 @@ python scripts/play.py \
   --device cuda:0
 ```
 
-Native Sim2Sim
+Sim2Sim
 
 ```bash
 python deploy/pie/sim2sim/go2_pie_sim2sim.py \
-  --checkpoint-file logs/rsl_rl/go2_pie/policy.onnx \
+  --checkpoint-file 'logs/rsl_rl/go2_pie/<run>/policy.onnx' \
   --provider cpu \
   --terrain stairs \
   --joystick \
@@ -70,6 +75,31 @@ python deploy/pie/sim2sim/go2_pie_sim2sim.py \
 
 
 ### 🤖️ G1
+
+<details>
+<summary><b>CReF</b></summary>
+
+Train
+
+```bash
+python scripts/train.py Unitree-G1-CReF
+```
+
+Play
+
+```bash
+python scripts/play_cref.py --checkpoint-file logs/rsl_rl/g1_cref/model_46000.pt \
+  --num-envs 1 --viewer viser --network-depth-vis True --terrain-level 7
+```
+
+Sim2sim
+
+```bash
+python -m deploy.cref.sim2sim.g1_cref_sim2sim --joystick --follow-camera --duration 0
+```
+
+
+</details>
 
 <details>
 <summary><b>PHP</b></summary>
@@ -99,8 +129,6 @@ python -m scripts.train \
   --agent.max-iterations=200000 \
   --agent.save-interval=2000 \
   --env.sim.mujoco.ccd-iterations=500 \
-  --agent.logger=wandb \
-  --agent.wandb-project=php-teachers \
   --agent.run-name=php_locomotion_gpu0
 ```
 
@@ -134,8 +162,6 @@ python -m scripts.train \
   --agent.max-iterations=30000 \
   --agent.save-interval=1000 \
   --env.sim.mujoco.ccd-iterations=500 \
-  --agent.logger=wandb \
-  --agent.wandb-project=php-student \
   --agent.run-name=php_student_5teachers
 ```
 
@@ -171,57 +197,12 @@ Thanks to the [PHP authors](https://github.com/amazon-far/php_parkour) for open-
 
 </details>
 
-<details>
-<summary><b>Amp + Parkour Sim2Sim</b></summary>
-
-```bash
-python -m deploy.parkour.sim2sim --gamepad-type xbox --show-depth
-```
-![parkour](docs/parkour.gif)
-
-手柄控制：
-
-- 左摇杆：AMP 前进/横移速度；
-- 右摇杆：AMP 转向速度；
-- `LB+A`：切到 AMP；
-- `LB+Y`：切到 Parkour；
-- `LB+B`：重置机器人、回到 AMP。
-
-
-</details>
-
-<details>
-<summary><b>Stair SDK2 Sim2Sim</b></summary>
-
-Install
-[`unitree_sdk2_python`](https://github.com/unitreerobotics/unitree_sdk2_python),
-then start the MuJoCo server:
-
-```bash
-python deploy/stair/sim2sim/unitree_mujoco_stair_server.py \
-  --show-depth --domain-id 6 --interface lo --duration 0
-```
-
-In a second terminal, start the controller:
-
-```bash
-python deploy/stair/sim2sim/g1_stair_unitree_mujoco.py \
-  --checkpoint-file logs/rsl_rl/g1_stair/stair_test/policy.onnx \
-  --domain-id 6 --interface lo --cmd-x 0.6 --duration 0
-```
-
-</details>
-
 ## Roadmap
 
 - [x] Release the Go2 PIE training code
-- [x] Release the Go2 PIE sim2sim deployment code (MuJoCo)
-- [ ] Release the Go2 PIE sim2real deployment code
-- [x] Release the G1 Stair sim2sim deployment code (MuJoCo + SDK2)
-- [ ] Release the G1 Goal Stair code
-- [x] Release the G1 PHP training and sim2sim code
-- [ ] Release the G1 AME code
-- [ ] Release the G1 CREF code
+- [x] Release the G1 CReF training code
+- [x] Release the G1 PHP training code
+
 
 ## Acknowledgements
 

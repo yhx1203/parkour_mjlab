@@ -63,6 +63,7 @@ class PhpDaggerPPO(PPO):
             raise ValueError("dagger_end_iteration must exceed ppo_start_iteration")
         if self.rnd or self.symmetry:
             raise ValueError("PHP DAgger does not support RND or symmetry augmentation")
+        self.php_version = 3 if actor.cnns["student_depth"].cref_depth else 2
         self.teacher = teacher
         self.gate = PhaseResidualGate(
             bin_clips, gate_alpha, gate_warmup_samples, gate_low
@@ -279,7 +280,7 @@ class PhpDaggerPPO(PPO):
     def save(self):
         saved = super().save()
         saved.update(
-            php_version=2,
+            php_version=self.php_version,
             teacher_state_dict=self.teacher.state_dict(),
             gate_state_dict=self.gate.state_dict(),
             php_num_updates=self.num_updates,
@@ -302,11 +303,10 @@ class PhpDaggerPPO(PPO):
             else load_cfg
         )
         if config.get("actor") or config.get("iteration"):
-            if loaded_dict.get("php_version") != 2:
+            if loaded_dict.get("php_version") != self.php_version:
                 raise ValueError(
-                    "PHP Student now uses 11 command dimensions (104 proprio inputs). "
-                    "The old 15-command Student checkpoint cannot be loaded directly; "
-                    "start a new Student run. Teacher checkpoints are unchanged."
+                    f"PHP student expects checkpoint version {self.php_version} for its depth input, "
+                    f"got {loaded_dict.get('php_version')}. Use the LegacyDepth task for v2 weights."
                 )
         if config.get("iteration"):
             if loaded_dict.get("php_dataset_signature") != self.dataset_signature:
@@ -369,6 +369,10 @@ class PhpDaggerPPO(PPO):
             [env.num_actions],
             device,
         )
+        # RSL-RL 5.0 allocates observation storage as float32, including byte images.
+        storage.observations["student_depth"] = storage.observations[
+            "student_depth"
+        ].to(obs["student_depth"].dtype)
         motion = env.unwrapped.command_manager.get_term("motion").motion
         signature = [
             (p.parent.name, p.name, int(length))

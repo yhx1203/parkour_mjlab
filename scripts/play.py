@@ -58,44 +58,9 @@ def _network_depth_for_display(
         raise IndexError(
             f"Network-depth env index {env_idx} is outside batch size {depth.shape[0]}."
         )
-    if depth.ndim == 4:
-        return depth[env_idx]
-    if depth.ndim != 2:
-        raise ValueError(
-            "Expected network depth with shape (N,C,H,W) or flattened (N,D), "
-            f"got {tuple(depth.shape)}."
-        )
-
-    term_cfg = env.observation_manager.get_term_cfg(group_name, term_name)
-    params = term_cfg.params
-    history_length = int(
-        params.get("frame_history_length", max(1, int(term_cfg.history_length)))
-    )
-    sensor_name = params.get("sensor_name")
-    if not isinstance(sensor_name, str):
-        raise ValueError(
-            f"Network-depth term {group_name!r}/{term_name!r} has no sensor_name."
-        )
-    sensor = env.scene[sensor_name]
-    height = int(sensor.cfg.height)
-    width = int(sensor.cfg.width)
-
-    crop_region = params.get("crop_region")
-    if crop_region is not None:
-        crop_up, crop_down, crop_left, crop_right = crop_region
-        height -= int(crop_up) + int(crop_down)
-        width -= int(crop_left) + int(crop_right)
-    else:
-        height -= int(params.get("crop_up", 0)) + int(params.get("crop_down", 0))
-        width -= int(params.get("crop_left", 0)) + int(params.get("crop_right", 0))
-
-    expected_size = history_length * height * width
-    if height <= 0 or width <= 0 or depth.shape[-1] != expected_size:
-        raise ValueError(
-            f"Cannot reshape network depth {tuple(depth.shape)} as "
-            f"({history_length}, {height}, {width}); expected {expected_size} values."
-        )
-    return depth[env_idx].reshape(history_length, height, width)
+    if depth.ndim != 4:
+        raise ValueError(f"Expected camera history (N,C,H,W), got {tuple(depth.shape)}.")
+    return depth[env_idx]
 
 
 class NetworkDepthViserPlayViewer(ViserPlayViewer):
@@ -144,8 +109,10 @@ class NetworkDepthViserPlayViewer(ViserPlayViewer):
         )
 
     def _update_network_depth_image(self) -> None:
-        depth = self._get_network_depth().detach().float().clamp(0.0, 1.0)
-        newest = (depth[-1].cpu().numpy() * 255.0).astype(np.uint8)
+        depth = self._get_network_depth()[-1].detach()
+        if depth.dtype != torch.uint8:
+            depth = (depth.clamp(0.0, 1.0) * 255).byte()
+        newest = depth.cpu().numpy()
         if self._network_depth_display_scale > 1:
             newest = np.repeat(
                 np.repeat(newest, self._network_depth_display_scale, axis=0),
@@ -254,8 +221,9 @@ def run_play(cfg: PlayConfig) -> None:
     import src.tasks  # noqa: F401
 
     device = cfg.device or ("cuda:0" if torch.cuda.is_available() else "cpu")
-    env_cfg = load_env_cfg(TASK_ID, play=True)
-    agent_cfg = load_rl_cfg(TASK_ID)
+    task_id = TASK_ID
+    env_cfg = load_env_cfg(task_id, play=True)
+    agent_cfg = load_rl_cfg(task_id)
     env_cfg.scene.num_envs = cfg.num_envs
     _configure_play_terrain_level(env_cfg, cfg.terrain_level)
     if cfg.no_terminations:
@@ -264,7 +232,7 @@ def run_play(cfg: PlayConfig) -> None:
     env = ManagerBasedRlEnv(cfg=env_cfg, device=device)
     wrapped = RslRlVecEnvWrapper(env, clip_actions=agent_cfg.clip_actions)
     try:
-        runner_cls = load_runner_cls(TASK_ID) or MjlabOnPolicyRunner
+        runner_cls = load_runner_cls(task_id) or MjlabOnPolicyRunner
         runner = runner_cls(wrapped, asdict(agent_cfg), device=device)
         runner.load(
             str(checkpoint),
@@ -284,7 +252,7 @@ def run_play(cfg: PlayConfig) -> None:
             raise ValueError("--network-depth-vis requires --viewer viser.")
 
         print(
-            f"[INFO] task={TASK_ID}, checkpoint={checkpoint}, "
+            f"[INFO] task={task_id}, checkpoint={checkpoint}, "
             f"device={device}, viewer={viewer}"
         )
         if viewer == "native":

@@ -24,9 +24,6 @@ PHP high-climb teacher:
 PHP depth student:
   logs/rsl_rl/g1_php_student/model_23000.pt
   logs/rsl_rl/g1_php_student/model_23000.onnx
-Go2 PIE:
-  logs/rsl_rl/go2_pie/model_8000.pt
-  logs/rsl_rl/go2_pie/policy.onnx
 
 You may use, modify, and redistribute these policies, including for commercial
 applications, browser demos, and cloud-hosted inference, subject to the license.

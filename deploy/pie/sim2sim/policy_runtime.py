@@ -7,11 +7,12 @@ from typing import Any, Sequence
 
 import numpy as np
 
+from src.sensors import cref_depth
+
 from .contract import (
     ACTION_SCALE,
     ACTUATED_JOINT_NAMES,
     DEFAULT_JOINT_POS,
-    DEPTH_HISTORY_SHAPE,
     JOINT_DAMPING,
     JOINT_STIFFNESS,
     NUM_ACTIONS,
@@ -100,7 +101,7 @@ class PieOnnxPolicy:
     INPUT_SHAPES = {
         "proprio": (1, OBS_DIM),
         "proprio_history": (1, PROPRIO_HISTORY_DIM),
-        "depth_history": (1, *DEPTH_HISTORY_SHAPE),
+        "depth_history": (1, *cref_depth.SHAPE),
         "memory_h_in": (1, 1, 128),
     }
     OUTPUT_SHAPES = {
@@ -157,6 +158,8 @@ class PieOnnxPolicy:
                 "ONNX input contract does not match Unitree-Go2-PIE: "
                 f"expected={self.INPUT_SHAPES}, actual={actual_inputs}."
             )
+        if self.metadata.get("depth_processing_profile") != cref_depth.PROFILE:
+            raise ValueError("Expected the CReF depth profile in PIE ONNX metadata")
         if actual_outputs != self.OUTPUT_SHAPES:
             raise ValueError(
                 "ONNX output contract does not match Unitree-Go2-PIE: "
@@ -219,7 +222,7 @@ class PieOnnxPolicy:
                 1, PROPRIO_HISTORY_DIM
             ),
             "depth_history": np.asarray(depth_history, dtype=np.float32).reshape(
-                1, *DEPTH_HISTORY_SHAPE
+                1, *cref_depth.SHAPE
             ),
             "memory_h_in": self.memory_h,
         }

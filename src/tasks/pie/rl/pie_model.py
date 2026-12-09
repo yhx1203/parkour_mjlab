@@ -12,6 +12,8 @@ from rsl_rl.modules.distribution import Distribution
 from rsl_rl.utils import resolve_callable, resolve_nn_activation, unpad_trajectories
 from tensordict import TensorDict
 
+from src.sensors import cref_depth
+
 
 class PIEActorModel(nn.Module):
     
@@ -89,14 +91,12 @@ class PIEActorModel(nn.Module):
                 f"got {self.history_dim}."
             )
 
-        configured_depth_shape = cfg.get("depth_shape", (2, 60, 86))
-        self.depth_shape = tuple(int(v) for v in configured_depth_shape)
+        obs_shape = tuple(obs[self.depth_group].shape[1:])
+        self.depth_shape = cref_depth.SHAPE
         self.depth_channels, self.depth_height, self.depth_width = self.depth_shape
-        self.depth_flat_dim = self.depth_channels * self.depth_height * self.depth_width
-        if int(obs[self.depth_group].shape[-1]) != self.depth_flat_dim:
+        if obs_shape != self.depth_shape:
             raise ValueError(
-                f"PIE depth group has {obs[self.depth_group].shape[-1]} values; "
-                f"expected {self.depth_flat_dim} from depth_shape={self.depth_shape}."
+                f"PIE depth group has shape {obs_shape}, expected {self.depth_shape}"
             )
 
         self.token_dim = int(cfg.get("token_dim", 64))
@@ -315,9 +315,9 @@ class PIEActorModel(nn.Module):
     def _make_depth_encoder(self, cfg: dict[str, Any]) -> nn.Sequential:
         channels = [int(v) for v in cfg.get("output_channels", (32, 64, 64))]
         channels[-1] = self.token_dim
-        kernels = [int(v) for v in cfg.get("kernel_size", (8, 4, 3))]
-        strides = [int(v) for v in cfg.get("stride", (4, 2, 1))]
-        padding = cfg.get("padding", 0)
+        kernels = [int(v) for v in cfg.get("kernel_size", (5, 3, 3))]
+        strides = [int(v) for v in cfg.get("stride", (2, 2, 1))]
+        padding = cfg.get("padding", (2, 1, 1))
         layers: list[nn.Module] = []
         in_channels = self.depth_channels
         for index, out_channels in enumerate(channels):
@@ -339,7 +339,9 @@ class PIEActorModel(nn.Module):
         return nn.Sequential(*layers)
 
     def _encode_depth(self, depth: torch.Tensor) -> torch.Tensor:
-        leading_shape = depth.shape[:-1]
+        leading_shape = depth.shape[:-3]
+        if depth.dtype == torch.uint8:
+            depth = depth.float() / 255.0
         image = depth.reshape(-1, *self.depth_shape) - 0.5
         feature = self.depth_encoder(image)
         tokens = feature.flatten(start_dim=2).transpose(1, 2)
@@ -453,7 +455,7 @@ class _ExportPIEActor(nn.Module):
         estimates, new_hidden = self.model._estimate_tensors(
             proprio,
             proprio_history,
-            depth_history.flatten(start_dim=1),
+            depth_history,
             masks=None,
             hidden_state=memory_h,
             update_internal=False,

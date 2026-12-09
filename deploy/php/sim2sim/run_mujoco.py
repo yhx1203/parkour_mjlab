@@ -16,6 +16,7 @@ import mujoco
 import numpy as np
 import torch
 
+from src.sensors.cref_depth import CReFDepthHistory
 from .policy_runtime import (
     COMMAND_NAMES,
     DepthHistory,
@@ -98,7 +99,11 @@ def run(args):
         os.environ.setdefault("MUJOCO_GL", "egl")
     policy = PhpOnnxPolicy(args.policy, args.provider)
     model, b, contract = build_scene(
-        args.motion_file, args.terrain_variant, args.terrain_file, args.ccd_iterations
+        args.motion_file,
+        args.terrain_variant,
+        args.terrain_file,
+        args.ccd_iterations,
+        legacy_depth=policy.legacy_depth,
     )
     check_contract(policy.metadata, contract)
     data = initialize(model, b, args.motion_file, args.start_frame)
@@ -109,7 +114,8 @@ def run(args):
         print(f"[OK] PHP model/ONNX contract; {model.nu} actions, {model.ngeom} geoms.")
         return {}
     camera = DepthCamera(model, b, args.depth_backend)
-    history = DepthHistory(args.depth_lag, args.seed)
+    history_type = DepthHistory if policy.legacy_depth else CReFDepthHistory
+    history = history_type(args.depth_lag, args.seed)
     controller = CommandController(args.command)
     terminal = None
     if args.command_source == "terminal":
@@ -160,7 +166,7 @@ def run(args):
                 viewer.opt.geomgroup[4] = 1
                 if overlay is not None:
                     print(
-                        "[PHP] Upper-right: policy depth 87x58, including input delay; "
+                        "[PHP] Upper-right: newest policy depth frame, including input delay; "
                         "near=black, far=white."
                     )
             while args.duration == 0 or steps * control_dt < args.duration - 1e-9:
@@ -198,8 +204,9 @@ def run(args):
                 # mj_step leaves some derived fields at the previous integration state.
                 mujoco.mj_forward(model, data)
                 raw = camera.capture(data)
-                current = preprocess_depth_z(raw, contract["gaussian_blur"])
-                depth = history.push(current)
+                if policy.legacy_depth:
+                    raw = preprocess_depth_z(raw, contract["gaussian_blur"])
+                depth = history.push(raw)
                 obs = build_proprioception(
                     data.xmat[b.torso],
                     data.sensordata[b.gyro : b.gyro + 3],
@@ -277,7 +284,9 @@ def parse_args(argv=None):
     )
     p.add_argument("--command", choices=COMMAND_NAMES, default="stand")
     p.add_argument("--depth-backend", choices=("ray", "renderer"), default="ray")
-    p.add_argument("--depth-lag", choices=("random", "0", "3", "4"), default="random")
+    p.add_argument(
+        "--depth-lag", choices=("random", "0", "1", "3", "4"), default="random"
+    )
     p.add_argument("--provider", choices=("cpu", "cuda"), default="cpu")
     p.add_argument("--ccd-iterations", type=int, default=50)
     p.add_argument(

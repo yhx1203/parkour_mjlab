@@ -1,4 +1,4 @@
-"""Export PHP v2 Student on CPU, without teachers, motion data or a GPU simulator."""
+"""Export PHP Student on CPU, without teachers, motion data or a GPU simulator."""
 
 import argparse
 from dataclasses import asdict
@@ -11,7 +11,8 @@ import torch
 import yaml
 from tensordict import TensorDict
 
-from .policy_runtime import PhpOnnxPolicy
+from src.sensors import cref_depth
+from .policy_runtime import PhpOnnxPolicy, input_shapes
 from .scene import build_scene
 
 
@@ -30,10 +31,12 @@ def export(checkpoint_file, output_file):
     if output_file.suffix != ".onnx":
         raise ValueError("--output-file must end in .onnx")
     checkpoint = torch.load(checkpoint_file, map_location="cpu", weights_only=False)
-    if checkpoint.get("php_version") != 2:
+    if checkpoint.get("php_version") not in (2, 3):
         raise ValueError(
-            "Requires PHP Student v2 checkpoint (11 command dimensions), not a teacher"
+            "Requires PHP Student v2 or v3 checkpoint (11 command dimensions), not a teacher"
         )
+    legacy = checkpoint["php_version"] == 2
+    depth_shape = input_shapes(legacy)["student_depth"]
     state = checkpoint["actor_state_dict"]
     cfg = asdict(php_student_runner_cfg())
     actor_cfg = cfg["actor"]
@@ -63,14 +66,14 @@ def export(checkpoint_file, output_file):
     obs = TensorDict(
         {
             "student_proprio": torch.zeros(1, 104),
-            "student_depth": torch.zeros(1, 1, 58, 87),
+            "student_depth": torch.zeros(*depth_shape),
         },
         batch_size=[1],
     )
     actor = PhpStudentModel(obs, cfg["obs_groups"], "actor", 29, **actor_cfg)
     actor.load_state_dict(state, strict=True)
     actor.eval()
-    _, _, metadata = build_scene()
+    _, _, metadata = build_scene(legacy_depth=legacy)
     env_params = read_params(checkpoint_file.parent / "params/env.yaml")
     if env_params is not None:
         if float(env_params["actions"]["joint_pos"]["scale"]) != 1.0:
@@ -83,26 +86,44 @@ def export(checkpoint_file, output_file):
         camera = next(
             s for s in env_params["scene"]["sensors"] if s["name"] == "depth_camera"
         )
-        for key, name in (
-            ("pos", "camera_pos"),
-            ("quat", "camera_quat_wxyz"),
-            ("fovy", "camera_fovy"),
-        ):
-            if not np.allclose(
-                np.asarray(camera[key], dtype=float), metadata[name], atol=1e-6
+        if legacy:
+            for key, name in (
+                ("pos", "camera_pos"),
+                ("quat", "camera_quat_wxyz"),
+                ("fovy", "camera_fovy"),
             ):
-                raise ValueError(f"Checkpoint camera {key} differs from PHP deployment")
-        depth = env_params["observations"]["student_depth"]["terms"]["depth"]["params"]
-        saved_blur = depth.get("gaussian_blur")
-        blur = (
-            None
-            if saved_blur in (None, "null", "None")
-            else [int(saved_blur[0]), float(saved_blur[1])]
-        )
-        if blur != metadata["gaussian_blur"]:
-            raise ValueError(
-                "Checkpoint depth blur differs from current PHP deployment"
+                if not np.allclose(
+                    np.asarray(camera[key], dtype=float), metadata[name], atol=1e-6
+                ):
+                    raise ValueError(
+                        f"Checkpoint camera {key} differs from PHP deployment"
+                    )
+            depth = env_params["observations"]["student_depth"]["terms"]["depth"][
+                "params"
+            ]
+            saved_blur = depth.get("gaussian_blur")
+            blur = (
+                None
+                if saved_blur in (None, "null", "None")
+                else [int(saved_blur[0]), float(saved_blur[1])]
             )
+            if blur != metadata["gaussian_blur"]:
+                raise ValueError(
+                    "Checkpoint depth blur differs from current PHP deployment"
+                )
+        else:
+            if not np.allclose(
+                np.asarray(camera["pos"], dtype=float), metadata["camera_pos"]
+            ):
+                raise ValueError(
+                    "Checkpoint camera position differs from PHP deployment"
+                )
+            if not np.allclose(
+                np.asarray(camera["mount_quat"], dtype=float), cref_depth.G1_QUAT
+            ):
+                raise ValueError(
+                    "Checkpoint camera orientation differs from PHP deployment"
+                )
     else:
         print(
             "[PHP] No params/env.yaml: using current PHP camera/robot/depth defaults."
@@ -139,7 +160,9 @@ def export(checkpoint_file, output_file):
     with torch.inference_mode():
         for _ in range(3):
             proprio = torch.randn(1, 104, generator=generator)
-            depth = torch.rand(1, 1, 58, 87, generator=generator) - 0.5
+            depth = torch.rand(*depth_shape, generator=generator) - (
+                0.5 if legacy else 0.0
+            )
             expected = module(proprio, depth).numpy()[0]
             actual = policy(proprio.numpy(), depth.numpy())
             np.testing.assert_allclose(actual, expected, atol=2e-5, rtol=2e-4)

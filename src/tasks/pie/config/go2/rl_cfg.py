@@ -1,6 +1,8 @@
 """Standalone RSL-RL configuration for Unitree Go2 PIE."""
 
-from mjlab.rl import RslRlModelCfg, RslRlOnPolicyRunnerCfg
+from mjlab.rl import RslRlModelCfg
+
+from src.rl.runner import SwanLabRunnerCfg
 
 from src.tasks.pie.rl import PIEPpoAlgorithmCfg
 
@@ -16,7 +18,6 @@ _PIE_ACTOR_CFG = {
     "foot_target_group": "foot_clearance_target",
     "successor_target_group": "successor_target",
     "history_length": 10,
-    "depth_shape": (2, 60, 86),
     "token_dim": 64,
     "attention_heads": 1,
     "transformer_layers": 2,
@@ -30,22 +31,23 @@ _PIE_ACTOR_CFG = {
     "successor_decoder_dims": (64, 128),
     "height_decoder_dims": (64, 128),
     "output_channels": (32, 64, 64),
-    "kernel_size": (8, 4, 3),
-    "stride": (4, 2, 1),
-    "padding": 0,
+    "kernel_size": (5, 3, 3),
+    "stride": (2, 2, 1),
+    "padding": (2, 1, 1),
     "cnn_activation": "elu",
 }
 
 
-def unitree_go2_pie_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
+def unitree_go2_pie_ppo_runner_cfg() -> SwanLabRunnerCfg:
     """Create the policy, estimator, and PPO settings for Go2 PIE."""
-    return RslRlOnPolicyRunnerCfg(
+    cnn = _PIE_ACTOR_CFG.copy()
+    return SwanLabRunnerCfg(
         actor=RslRlModelCfg(
             class_name=_PIE_ACTOR_CLS,
             hidden_dims=(512, 256, 128),
             activation="elu",
             obs_normalization=True,
-            cnn_cfg=_PIE_ACTOR_CFG,
+            cnn_cfg=cnn,
             distribution_cfg={
                 "class_name": "GaussianDistribution",
                 "init_std": 1.0,
@@ -83,6 +85,7 @@ def unitree_go2_pie_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
             "critic": ("critic",),
         },
         experiment_name="go2_pie",
+        swanlab_project="go2_pie",
         save_interval=1000,
         num_steps_per_env=24,
         max_iterations=20000,

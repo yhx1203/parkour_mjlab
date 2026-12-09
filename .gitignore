@@ -14,10 +14,6 @@ logs/*
 !logs/LICENSE
 !logs/rsl_rl/
 logs/rsl_rl/*
-!logs/rsl_rl/g1_stair/
-logs/rsl_rl/g1_stair/*
-!logs/rsl_rl/g1_stair/stair_test/
-logs/rsl_rl/g1_stair/stair_test/*
 wandb/
 
 # Local PHP training data; keep setup instructions and dataset READMEs tracked.
@@ -27,7 +23,7 @@ src/assets/motions/php_motion/**/*.npy
 *.pt
 *.pth
 *.onnx
-!logs/rsl_rl/g1_stair/stair_test/policy.onnx
+!deploy/cref/bundles/v2_model_46000/policy.onnx
 
 # Publish selected PHP checkpoints and deployment policy; keep other outputs local.
 !logs/rsl_rl/g1_php_*_teacher/

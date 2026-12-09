@@ -3,12 +3,14 @@ from pathlib import Path
 
 import torch
 import yaml
-from mjlab.rl import MjlabOnPolicyRunner
+from src.rl.runner import ProjectOnPolicyRunner
+
+from src.sensors import cref_depth
 
 from ..dataset import BUNDLES, VELOCITY_COMMAND_DIM, VELOCITY_COMMAND_NAMES
 
 
-class PhpStudentRunner(MjlabOnPolicyRunner):
+class PhpStudentRunner(ProjectOnPolicyRunner):
     def __init__(self, env, train_cfg, log_dir=None, device="cpu"):
         super().__init__(env, train_cfg, log_dir, device)
         checkpoints = train_cfg.get("teacher_checkpoint_files", ())
@@ -81,12 +83,14 @@ class PhpStudentRunner(MjlabOnPolicyRunner):
             self.env.unwrapped.cfg.observations["student_depth"].terms["depth"].params
         )
         blur = depth_params.get("gaussian_blur", (3, 1.0))
+        legacy = self.alg.php_version == 2
+        shape = (1, 58, 87) if legacy else cref_depth.SHAPE
         metadata = {
-            "format": "php-depth-student-v2",
+            "format": f"php-depth-student-v{self.alg.php_version}",
             "expert_order": list(BUNDLES),
             "inputs": {
                 "obs": [1, 93 + VELOCITY_COMMAND_DIM],
-                "student_depth": [1, 1, 58, 87],
+                "student_depth": [1, *shape],
             },
             "proprio_order": [
                 "projected_gravity:3",
@@ -114,7 +118,9 @@ class PhpStudentRunner(MjlabOnPolicyRunner):
                 "range_m": [0.3, 3.0],
                 "normalize": "(depth - 0.3) / 2.7 - 0.5",
                 "training_lag_frames": [3, 4],
-            },
+            }
+            if legacy
+            else cref_depth.metadata(),
             "joint_names": list(robot.joint_names),
             "projected_gravity_frame": "torso_link",
             "action_scale": 1.0,

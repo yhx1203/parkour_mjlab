@@ -1,0 +1,5 @@
+# Native CPU runtime for pre-exported deployment bundles.
+numpy>=1.26,<3
+mujoco==3.5.0
+onnxruntime>=1.23.2,<2
+# Optional gamepad: pip install 'pygame>=2.5,<3'

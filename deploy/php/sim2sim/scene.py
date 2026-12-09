@@ -6,7 +6,9 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-from .policy_runtime import COMMAND_NAMES, INPUTS, PROPRIO_ORDER
+from deploy.depth_camera import OpticalDepthCamera, add_cref_camera
+from src.sensors import cref_depth
+from .policy_runtime import COMMAND_NAMES, PROPRIO_ORDER, input_shapes
 
 
 @dataclass
@@ -20,6 +22,7 @@ class Bindings:
     camera: int
     root_qpos: int
     root_dof: int
+    legacy_depth: bool = True
 
 
 def name_id(model, kind, name):
@@ -29,11 +32,18 @@ def name_id(model, kind, name):
     return index
 
 
-def build_scene(motion_file=None, variant=0, terrain_file=None, ccd_iterations=50):
+def build_scene(
+    motion_file=None,
+    variant=0,
+    terrain_file=None,
+    ccd_iterations=50,
+    *,
+    legacy_depth=False,
+):
     from mjlab.entity import Entity
     from src.tasks.php.config.g1.student_env_cfg import php_student_env_cfg
 
-    cfg = php_student_env_cfg(play=True)
+    cfg = php_student_env_cfg(play=True, legacy_depth=legacy_depth)
     camera = next(s for s in cfg.scene.sensors if s.name == "depth_camera")
     spec = mujoco.MjSpec.from_string("""<mujoco>
       <visual>
@@ -109,9 +119,13 @@ def build_scene(motion_file=None, variant=0, terrain_file=None, ccd_iterations=5
                 friction=(0.9, 0.005, 0.0001),
                 rgba=(0.35, 0.59, 0.78, 1),
             )
-    spec.body("torso_link").add_camera(
-        name="php_depth", pos=camera.pos, quat=camera.quat, fovy=camera.fovy
-    )
+    torso = spec.body("torso_link")
+    if legacy_depth:
+        quat, fovy = camera.quat, camera.fovy
+        torso.add_camera(name="php_depth", pos=camera.pos, quat=quat, fovy=fovy)
+    else:
+        mj_camera = add_cref_camera(torso, "php_depth", camera.pos, camera.mount_quat)
+        quat, fovy = mj_camera.quat, cref_depth.FOV_Y
     sim = cfg.sim.mujoco
     spec.option.timestep = sim.timestep
     spec.option.integrator = mujoco.mjtIntegrator.mjINT_IMPLICITFAST
@@ -145,16 +159,21 @@ def build_scene(motion_file=None, variant=0, terrain_file=None, ccd_iterations=5
         name_id(model, mujoco.mjtObj.mjOBJ_CAMERA, "php_depth"),
         int(model.jnt_qposadr[root]),
         int(model.jnt_dofadr[root]),
+        legacy_depth,
     )
     model.vis.map.znear = 0.001 / model.stat.extent
     model.vis.map.zfar = max(10.0, float(model.stat.extent) * 5) / model.stat.extent
     if model.nkey != 1:
         raise ValueError("Expected one robot home keyframe")
-    blur = cfg.observations["student_depth"].terms["depth"].params["gaussian_blur"]
+    blur = (
+        cfg.observations["student_depth"]
+        .terms["depth"]
+        .params.get("gaussian_blur", (3, 1.0))
+    )
     contract = {
-        "format": "php-sim2sim-v1",
-        "php_version": 2,
-        "inputs": INPUTS,
+        "format": "php-sim2sim-v1" if legacy_depth else "php-sim2sim-v2",
+        "php_version": 2 if legacy_depth else 3,
+        "inputs": input_shapes(legacy_depth),
         "proprio_order": PROPRIO_ORDER,
         "velocity_command_names": list(COMMAND_NAMES),
         "joint_names": names,
@@ -163,8 +182,8 @@ def build_scene(motion_file=None, variant=0, terrain_file=None, ccd_iterations=5
         "physics_dt": sim.timestep,
         "control_dt": sim.timestep * cfg.decimation,
         "camera_pos": list(camera.pos),
-        "camera_quat_wxyz": list(camera.quat),
-        "camera_fovy": camera.fovy,
+        "camera_quat_wxyz": list(quat),
+        "camera_fovy": fovy,
         "gaussian_blur": list(blur) if blur else None,
         "gravity_frame": "torso_link",
         "gyro_sensor": "imu_ang_vel",
@@ -180,7 +199,9 @@ def build_scene(motion_file=None, variant=0, terrain_file=None, ccd_iterations=5
             "resize": "bicubic_antialias_58x87",
             "normalize": "(depth - 0.3) / 2.7 - 0.5",
             "lag_frames": [3, 4],
-        },
+        }
+        if legacy_depth
+        else cref_depth.metadata(),
     }
     return model, b, contract
 
@@ -234,58 +255,17 @@ def initialize(model, b, motion_file=None, frame=0):
     return data
 
 
-class DepthCamera:
-    """CPU rays avoid a GL context; renderer is available for raster comparison."""
-
-    def __init__(self, model, b, backend="ray"):
-        self.model, self.b = model, b
-        self.renderer = None
-        self.groups = np.array([1, 0, 1, 0, 0, 0], dtype=np.uint8)
-        focal = 30 / np.tan(np.deg2rad(model.cam_fovy[b.camera]) / 2)
-        x, y = np.meshgrid(
-            (np.arange(106) + 0.5 - 53) / focal, (np.arange(60) + 0.5 - 30) / focal
-        )
-        directions = np.stack([x, -y, -np.ones_like(x)], axis=-1).reshape(-1, 3)
-        self.directions = directions / np.linalg.norm(directions, axis=1, keepdims=True)
-        self.distance = np.empty(60 * 106)
-        self.geom_ids = np.empty(60 * 106, dtype=np.int32)
-        if backend == "renderer":
-            self.renderer = mujoco.Renderer(model, height=60, width=106)
-            self.renderer.enable_depth_rendering()
-            self.option = mujoco.MjvOption()
-            self.option.geomgroup[:] = self.groups
-        elif backend != "ray":
-            raise ValueError("Unknown depth backend")
-
-    def capture(self, data):
-        if self.renderer is not None:
-            self.renderer.update_scene(
-                data, camera=self.b.camera, scene_option=self.option
+class DepthCamera(OpticalDepthCamera):
+    def __init__(self, model, bindings, backend="ray"):
+        if bindings.legacy_depth:
+            super().__init__(
+                model,
+                bindings.camera,
+                backend,
+                raw_hw=(60, 106),
+                fovx=None,
+                groups=(0, 2),
+                far=3.0,
             )
-            return np.asarray(self.renderer.render(), dtype=np.float32).copy()
-        rotation = data.cam_xmat[self.b.camera].reshape(3, 3)
-        vectors = np.ascontiguousarray(self.directions @ rotation.T)
-        mujoco.mj_multiRay(
-            self.model,
-            data,
-            data.cam_xpos[self.b.camera],
-            vectors.ravel(),
-            self.groups,
-            True,
-            -1,
-            self.geom_ids,
-            self.distance,
-            None,
-            len(self.distance),
-            # This cutoff culls geoms by their location, not the ray's hit
-            # distance. A finite cutoff incorrectly drops our infinite floor
-            # once the camera moves away from the plane's origin. Apply the
-            # sensor's 3 m range in preprocess_depth_z, after intersection.
-            mujoco.mjMAXVAL,
-        )
-        z = np.where(self.distance > 0, self.distance * -self.directions[:, 2], 3.0)
-        return z.reshape(60, 106).astype(np.float32)
-
-    def close(self):
-        if self.renderer is not None:
-            self.renderer.close()
+        else:
+            super().__init__(model, bindings.camera, backend)

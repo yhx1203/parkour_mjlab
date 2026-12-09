@@ -6,12 +6,12 @@ from dataclasses import fields
 import torch
 from mjlab.managers.event_manager import EventTermCfg
 from mjlab.managers.observation_manager import ObservationGroupCfg, ObservationTermCfg
-from mjlab.sensor import CameraSensorCfg
+from mjlab.sensor import CameraSensorCfg, ObjRef
 from mjlab.utils.noise import UniformNoiseCfg
 
-from src.assets.robots.unitree_g1.g1_sphere_hand_constants import (
-    get_g1_sphere_hand_spec,
-)
+from src.assets.robots.unitree_g1.g1 import get_g1_sphere_spec
+from src.sensors import cref_depth
+from src.sensors.cref_camera import CReFCameraCfg, cref_depth_history
 from ...dataset import BUNDLES, DATA_ROOT
 from ...mdp.commands import PhpMotionCommandCfg
 from ...mdp.student import (
@@ -28,7 +28,7 @@ from .env_cfg import php_teacher_env_cfg
 
 
 def student_robot_spec():
-    spec = get_g1_sphere_hand_spec()
+    spec = get_g1_sphere_spec()
     # The original sensor omits torso/head meshes, which enclose the camera.
     for name in ("torso_link", "head_link", "logo_link"):
         body = spec.body(name)
@@ -39,7 +39,7 @@ def student_robot_spec():
     return spec
 
 
-def php_student_env_cfg(play=False):
+def php_student_env_cfg(play=False, *, legacy_depth=False):
     cfg = php_teacher_env_cfg("High-Climb", play)
     source = cfg.commands["motion"]
     kwargs = {
@@ -51,7 +51,7 @@ def php_student_env_cfg(play=False):
         sampling_mode="sequential" if play else "balanced",
     )
     cfg.commands["motion"] = PhpStudentCommandCfg(**kwargs)
-    if all((DATA_ROOT / b).is_dir() for b in BUNDLES.values()):
+    if all(any((DATA_ROOT / b).glob("*_motion.npz")) for b in BUNDLES.values()):
         cfg.commands["motion"].bind_scene_entities(cfg.scene)
     cfg.scene.num_envs = 1 if play else 256
     cfg.scene.entities["robot"].spec_fn = student_robot_spec
@@ -74,16 +74,6 @@ def php_student_env_cfg(play=False):
     cfg.observations["student_proprio"] = ObservationGroupCfg(
         terms=terms, concatenate_terms=True, enable_corruption=not play
     )
-    cfg.observations["student_depth"] = ObservationGroupCfg(
-        terms={
-            "depth": ObservationTermCfg(
-                func=PhpDepthImage,
-                params={"corrupt": not play, "gaussian_blur": (3, 1.0)},
-            )
-        },
-        concatenate_terms=True,
-        enable_corruption=False,
-    )
     for name, func in (
         ("expert_id", expert_id),
         ("phase_bin", phase_bin),
@@ -94,22 +84,42 @@ def php_student_env_cfg(play=False):
             concatenate_terms=True,
             enable_corruption=False,
         )
-    camera = CameraSensorCfg(
-        name="depth_camera",
-        parent_body="robot/torso_link",
-        pos=(0.01, 0.01, 0.44),
-        quat=tuple(camera_quaternion(torch.tensor([1.0, 27.0, 1.0])).tolist()),
-        fovy=FOVY,
-        width=106,
-        height=60,
-        data_types=("depth",),
-        use_textures=False,
-        use_shadows=False,
-        enabled_geom_groups=(0, 2),
-    )
+    if legacy_depth:
+        camera = CameraSensorCfg(
+            name="depth_camera",
+            parent_body="robot/torso_link",
+            pos=(0.01, 0.01, 0.44),
+            quat=tuple(camera_quaternion(torch.tensor([1.0, 27.0, 1.0])).tolist()),
+            fovy=FOVY,
+            width=106,
+            height=60,
+            data_types=("depth",),
+            use_textures=False,
+            use_shadows=False,
+            enabled_geom_groups=(0, 2),
+        )
+        depth_term = ObservationTermCfg(
+            func=PhpDepthImage, params={"corrupt": not play, "gaussian_blur": (3, 1.0)}
+        )
+        if not play:
+            cfg.events["php_camera"] = EventTermCfg(
+                func=randomize_camera, mode="startup"
+            )
+    else:
+        camera = CReFCameraCfg(
+            name="depth_camera",
+            frame=ObjRef(type="body", name="torso_link", entity="robot"),
+            pos=cref_depth.G1_POS,
+            mount_quat=cref_depth.G1_QUAT,
+            randomize_mount=not play,
+        )
+        depth_term = ObservationTermCfg(
+            func=cref_depth_history, params={"sensor_name": camera.name}
+        )
     cfg.scene.sensors = (*cfg.scene.sensors, camera)
-    if not play:
-        cfg.events["php_camera"] = EventTermCfg(func=randomize_camera, mode="startup")
+    cfg.observations["student_depth"] = ObservationGroupCfg(
+        terms={"depth": depth_term}, concatenate_terms=True, enable_corruption=False
+    )
     for name, threshold in (
         ("anchor_pos", 0.5),
         ("anchor_ori", 0.8),

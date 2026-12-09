@@ -8,6 +8,8 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from src.sensors import cref_depth
+
 COMMAND_NAMES = (
     "stand",
     "forward",
@@ -21,7 +23,12 @@ COMMAND_NAMES = (
     "run_right_45",
     "run_right_90",
 )
-INPUTS = {"obs": [1, 104], "student_depth": [1, 1, 58, 87]}
+def input_shapes(legacy_depth):
+    shape = (1, 58, 87) if legacy_depth else cref_depth.SHAPE
+    return {"obs": [1, 104], "student_depth": [1, *shape]}
+
+
+INPUTS = input_shapes(True)
 PROPRIO_ORDER = [
     "projected_gravity:3",
     "base_ang_vel:3",
@@ -137,16 +144,21 @@ class PhpOnnxPolicy:
             raise ValueError("Missing PHP deployment metadata; use export_student_onnx")
         self.metadata = json.loads(embedded)
         m = self.metadata
-        if m.get("format") != "php-sim2sim-v1" or m.get("php_version") != 2:
+        self.legacy_depth = m.get("php_version") == 2
+        if (m.get("format"), m.get("php_version")) not in (
+            ("php-sim2sim-v1", 2),
+            ("php-sim2sim-v2", 3),
+        ):
             raise ValueError("Unsupported PHP deployment version")
         if m.get("velocity_command_names") != list(COMMAND_NAMES):
             raise ValueError("PHP velocity command order differs")
         if m.get("proprio_order") != PROPRIO_ORDER:
             raise ValueError("PHP proprioception order differs")
-        if {v.name: v.shape for v in self.session.get_inputs()} != INPUTS:
-            raise ValueError(
-                "PHP ONNX inputs must be obs(1,104) and student_depth(1,1,58,87)"
-            )
+        if not self.legacy_depth and m.get("depth") != cref_depth.metadata():
+            raise ValueError("Unexpected PHP CReF depth processing profile")
+        self.input_shapes = input_shapes(self.legacy_depth)
+        if {v.name: v.shape for v in self.session.get_inputs()} != self.input_shapes:
+            raise ValueError(f"PHP ONNX inputs must match {self.input_shapes}")
         if {v.name: v.shape for v in self.session.get_outputs()} != {
             "actions": [1, 29]
         }:
@@ -165,7 +177,7 @@ class PhpOnnxPolicy:
             "obs": np.asarray(obs, dtype=np.float32).reshape(1, 104),
             "student_depth": np.asarray(depth, dtype=np.float32),
         }
-        if inputs["student_depth"].shape != (1, 1, 58, 87):
+        if inputs["student_depth"].shape != tuple(self.input_shapes["student_depth"]):
             raise ValueError("Incorrect processed depth shape")
         if not all(np.isfinite(v).all() for v in inputs.values()):
             raise FloatingPointError("Policy inputs contain NaN/Inf")

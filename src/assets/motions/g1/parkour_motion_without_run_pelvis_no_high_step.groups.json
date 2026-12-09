@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "description": "Reviewed ankle-height trajectories: continuous stairs and flat locomotion. IDs refer to source_clip_ids, not filtered row numbers. Single platform transitions 0-30 are excluded from this archive.",
+  "motions": {
+    "2bfa1451773961cfe4f512266773eb2f40e3d37e02966b1beaf5f9875eeef4c0": {
+      "filename": "parkour_motion_without_run_pelvis_no_high_step.npz",
+      "groups": {
+        "flat": [48, 49],
+        "stairs_up": [40, 41, 42, 43, 44, 45, 46, 47],
+        "stairs_down": [31, 32, 33, 34, 35, 36, 37, 38, 39]
+      }
+    }
+  }
+}

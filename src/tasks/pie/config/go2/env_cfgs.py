@@ -20,7 +20,6 @@ from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.managers.termination_manager import TerminationTermCfg
 from mjlab.scene import SceneCfg
 from mjlab.sensor import (
-    CameraSensorCfg,
     ContactMatch,
     ContactSensorCfg,
     GridPatternCfg,
@@ -32,6 +31,8 @@ from mjlab.terrains import TerrainEntityCfg
 from mjlab.utils.noise import UniformNoiseCfg as Unoise
 from mjlab.viewer import ViewerConfig
 
+from src.sensors import cref_depth
+from src.sensors.cref_camera import CReFCameraCfg, cref_depth_history
 from src.assets.robots import get_go2_robot_cfg
 from src.tasks.pie import mdp
 from src.tasks.pie.mdp.velocity_command import TerrainAwareVelocityCommandCfg
@@ -41,34 +42,6 @@ from src.tasks.pie.terrains import PIE_TERRAINS_CFG
 _FOOT_NAMES = ("FR", "FL", "RR", "RL")
 _FOOT_GEOMS = tuple(f"{name}_foot_collision" for name in _FOOT_NAMES)
 _FOOT_RAYS = tuple(f"{name}_foot_ray" for name in _FOOT_NAMES)
-
-# The source PIE renderer casts a 106 x 60 image with an 87-degree horizontal
-# field of view, then removes ten columns from both sides before giving the
-# resulting 86 x 60 image to the policy.
-_PIE_DEPTH_RAW_WIDTH = 106
-_PIE_DEPTH_HEIGHT = 60
-_PIE_DEPTH_CROP_LEFT = 10
-_PIE_DEPTH_CROP_RIGHT = 10
-_PIE_DEPTH_HORIZONTAL_FOV_DEG = 87.0
-
-
-def _horizontal_to_vertical_fov(horizontal_fov: float) -> float:
-    return 2.0 * math.degrees(
-        math.atan(
-            math.tan(math.radians(horizontal_fov) * 0.5)
-            * _PIE_DEPTH_HEIGHT
-            / _PIE_DEPTH_RAW_WIDTH
-        )
-    )
-
-
-_PIE_DEPTH_FOVY_DEG = _horizontal_to_vertical_fov(_PIE_DEPTH_HORIZONTAL_FOV_DEG)
-_PIE_DEPTH_FOVY_RANDOM_RANGE = (
-    _horizontal_to_vertical_fov(_PIE_DEPTH_HORIZONTAL_FOV_DEG - 1.0)
-    - _PIE_DEPTH_FOVY_DEG,
-    _horizontal_to_vertical_fov(_PIE_DEPTH_HORIZONTAL_FOV_DEG + 1.0)
-    - _PIE_DEPTH_FOVY_DEG,
-)
 
 # The manufacturer ranges allow a thigh to rotate into a mechanically valid but
 # unusable inverted-leg branch.  Keep the original lower limits and give PIE a
@@ -124,7 +97,9 @@ def _proprio_terms(*, noisy: bool) -> dict[str, ObservationTermCfg]:
     }
 
 
-def unitree_go2_pie_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+def unitree_go2_pie_env_cfg(
+    play: bool = False
+) -> ManagerBasedRlEnvCfg:
     """Create the self-contained, stair-focused Go2 PIE environment."""
     terrain_scan = RayCastSensorCfg(
         name="terrain_scan",
@@ -177,26 +152,15 @@ def unitree_go2_pie_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
         history_length=4,
     )
 
-    # MuJoCo cameras look along local -Z with local +Y as image-up.  This
-    # quaternion points the optical axis forward and 20 degrees down while
-    # keeping image-up aligned with the robot's +Z axis.  MuJoCo takes a
-    # vertical FOV, so convert PIE's 87-degree horizontal FOV using its raw
-    # 106 x 60 render aspect ratio.  The observation then applies PIE's
-    # ten-column crop on each side.
-    depth_camera = CameraSensorCfg(
+    depth_camera = CReFCameraCfg(
         name="front_depth",
-        parent_body="robot/base_link",
-        # Match the source PIE front-camera transform and keep the optical
-        # center just ahead of the Go2 nose geometry.
-        pos=(0.345, 0.0, 0.07),
-        quat=(0.5792280, 0.4055798, -0.4055798, -0.5792280),
-        fovy=_PIE_DEPTH_FOVY_DEG,
-        width=_PIE_DEPTH_RAW_WIDTH,
-        height=_PIE_DEPTH_HEIGHT,
-        data_types=("depth",),
-        enabled_geom_groups=(0, 1, 2),
-        use_shadows=False,
-        use_textures=False,
+        frame=ObjRef(type="body", name="base_link", entity="robot"),
+        pos=cref_depth.GO2_POS,
+        mount_quat=cref_depth.GO2_QUAT,
+        randomize_mount=not play,
+    )
+    depth_term = ObservationTermCfg(
+        func=cref_depth_history, params={"sensor_name": depth_camera.name}
     )
 
     noisy_proprio = _proprio_terms(noisy=True)
@@ -216,20 +180,7 @@ def unitree_go2_pie_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
             flatten_history_dim=True,
         ),
         "camera": ObservationGroupCfg(
-            terms={
-                "front_depth": ObservationTermCfg(
-                    func=mdp.DepthHistory,
-                    params={
-                        "sensor_name": depth_camera.name,
-                        "cutoff_distance": 3.0,
-                        "crop_left": _PIE_DEPTH_CROP_LEFT,
-                        "crop_right": _PIE_DEPTH_CROP_RIGHT,
-                        "gaussian_blur": (3, 1.0),
-                        "frame_history_length": 2,
-                        "update_period_steps": 5,
-                    },
-                )
-            },
+            terms={"front_depth": depth_term},
             concatenate_terms=True,
             enable_corruption=False,
             history_length=None,
@@ -416,32 +367,6 @@ def unitree_go2_pie_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
                 "operation": "scale",
             },
         ),
-        "camera_position": EventTermCfg(
-            mode="startup",
-            func=dr.cam_pos,
-            params={
-                "asset_cfg": SceneEntityCfg("robot", camera_names=(depth_camera.name,)),
-                "operation": "add",
-                "ranges": {0: (-0.01, 0.01), 1: (-0.01, 0.01), 2: (-0.01, 0.01)},
-            },
-        ),
-        "camera_pitch": EventTermCfg(
-            mode="startup",
-            func=dr.cam_quat,
-            params={
-                "asset_cfg": SceneEntityCfg("robot", camera_names=(depth_camera.name,)),
-                "pitch_range": (-math.radians(1.0), math.radians(1.0)),
-            },
-        ),
-        "camera_fovy": EventTermCfg(
-            mode="startup",
-            func=dr.cam_fovy,
-            params={
-                "asset_cfg": SceneEntityCfg("robot", camera_names=(depth_camera.name,)),
-                "operation": "add",
-                "ranges": _PIE_DEPTH_FOVY_RANDOM_RANGE,
-            },
-        ),
     }
 
     rewards = {
@@ -559,9 +484,6 @@ def unitree_go2_pie_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     if play:
         cfg.episode_length_s = int(1e9)
         cfg.events.pop("push_robot", None)
-        cfg.events.pop("camera_position", None)
-        cfg.events.pop("camera_pitch", None)
-        cfg.events.pop("camera_fovy", None)
         cfg.curriculum = {}
         cfg.events["randomize_terrain"] = EventTermCfg(
             func=envs_mdp.randomize_terrain,

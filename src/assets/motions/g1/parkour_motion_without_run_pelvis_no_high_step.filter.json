@@ -1,0 +1,336 @@
+{
+  "input_frames": 18982,
+  "output_frames": 18045,
+  "removed_frames": 937,
+  "removed_seconds": 18.74,
+  "input_clips": 50,
+  "output_clips": 19,
+  "clip_numbering": "zero-based",
+  "frame_ranges": "start inclusive, end exclusive",
+  "removed_clips": [
+    {
+      "clip_id": 0,
+      "start_frame": 0,
+      "end_frame": 30,
+      "duration_s": 0.6
+    },
+    {
+      "clip_id": 1,
+      "start_frame": 30,
+      "end_frame": 49,
+      "duration_s": 0.38
+    },
+    {
+      "clip_id": 2,
+      "start_frame": 49,
+      "end_frame": 68,
+      "duration_s": 0.38
+    },
+    {
+      "clip_id": 3,
+      "start_frame": 68,
+      "end_frame": 94,
+      "duration_s": 0.52
+    },
+    {
+      "clip_id": 4,
+      "start_frame": 94,
+      "end_frame": 124,
+      "duration_s": 0.6
+    },
+    {
+      "clip_id": 5,
+      "start_frame": 124,
+      "end_frame": 155,
+      "duration_s": 0.62
+    },
+    {
+      "clip_id": 6,
+      "start_frame": 155,
+      "end_frame": 181,
+      "duration_s": 0.52
+    },
+    {
+      "clip_id": 7,
+      "start_frame": 181,
+      "end_frame": 209,
+      "duration_s": 0.56
+    },
+    {
+      "clip_id": 8,
+      "start_frame": 209,
+      "end_frame": 240,
+      "duration_s": 0.62
+    },
+    {
+      "clip_id": 9,
+      "start_frame": 240,
+      "end_frame": 267,
+      "duration_s": 0.54
+    },
+    {
+      "clip_id": 10,
+      "start_frame": 267,
+      "end_frame": 296,
+      "duration_s": 0.58
+    },
+    {
+      "clip_id": 11,
+      "start_frame": 296,
+      "end_frame": 321,
+      "duration_s": 0.5
+    },
+    {
+      "clip_id": 12,
+      "start_frame": 321,
+      "end_frame": 351,
+      "duration_s": 0.6
+    },
+    {
+      "clip_id": 13,
+      "start_frame": 351,
+      "end_frame": 375,
+      "duration_s": 0.48
+    },
+    {
+      "clip_id": 14,
+      "start_frame": 375,
+      "end_frame": 404,
+      "duration_s": 0.58
+    },
+    {
+      "clip_id": 15,
+      "start_frame": 404,
+      "end_frame": 431,
+      "duration_s": 0.54
+    },
+    {
+      "clip_id": 16,
+      "start_frame": 431,
+      "end_frame": 470,
+      "duration_s": 0.78
+    },
+    {
+      "clip_id": 17,
+      "start_frame": 470,
+      "end_frame": 497,
+      "duration_s": 0.54
+    },
+    {
+      "clip_id": 18,
+      "start_frame": 497,
+      "end_frame": 528,
+      "duration_s": 0.62
+    },
+    {
+      "clip_id": 19,
+      "start_frame": 528,
+      "end_frame": 551,
+      "duration_s": 0.46
+    },
+    {
+      "clip_id": 20,
+      "start_frame": 551,
+      "end_frame": 587,
+      "duration_s": 0.72
+    },
+    {
+      "clip_id": 21,
+      "start_frame": 587,
+      "end_frame": 630,
+      "duration_s": 0.86
+    },
+    {
+      "clip_id": 22,
+      "start_frame": 630,
+      "end_frame": 662,
+      "duration_s": 0.64
+    },
+    {
+      "clip_id": 23,
+      "start_frame": 662,
+      "end_frame": 698,
+      "duration_s": 0.72
+    },
+    {
+      "clip_id": 24,
+      "start_frame": 698,
+      "end_frame": 722,
+      "duration_s": 0.48
+    },
+    {
+      "clip_id": 25,
+      "start_frame": 722,
+      "end_frame": 750,
+      "duration_s": 0.56
+    },
+    {
+      "clip_id": 26,
+      "start_frame": 750,
+      "end_frame": 787,
+      "duration_s": 0.74
+    },
+    {
+      "clip_id": 27,
+      "start_frame": 787,
+      "end_frame": 836,
+      "duration_s": 0.98
+    },
+    {
+      "clip_id": 28,
+      "start_frame": 836,
+      "end_frame": 863,
+      "duration_s": 0.54
+    },
+    {
+      "clip_id": 29,
+      "start_frame": 863,
+      "end_frame": 900,
+      "duration_s": 0.74
+    },
+    {
+      "clip_id": 30,
+      "start_frame": 900,
+      "end_frame": 937,
+      "duration_s": 0.74
+    }
+  ],
+  "retained_clips": [
+    {
+      "source_clip_id": 31,
+      "source_start_frame": 937,
+      "source_end_frame": 1012,
+      "output_start_frame": 0,
+      "output_end_frame": 75
+    },
+    {
+      "source_clip_id": 32,
+      "source_start_frame": 1012,
+      "source_end_frame": 1133,
+      "output_start_frame": 75,
+      "output_end_frame": 196
+    },
+    {
+      "source_clip_id": 33,
+      "source_start_frame": 1133,
+      "source_end_frame": 1237,
+      "output_start_frame": 196,
+      "output_end_frame": 300
+    },
+    {
+      "source_clip_id": 34,
+      "source_start_frame": 1237,
+      "source_end_frame": 1353,
+      "output_start_frame": 300,
+      "output_end_frame": 416
+    },
+    {
+      "source_clip_id": 35,
+      "source_start_frame": 1353,
+      "source_end_frame": 1456,
+      "output_start_frame": 416,
+      "output_end_frame": 519
+    },
+    {
+      "source_clip_id": 36,
+      "source_start_frame": 1456,
+      "source_end_frame": 1530,
+      "output_start_frame": 519,
+      "output_end_frame": 593
+    },
+    {
+      "source_clip_id": 37,
+      "source_start_frame": 1530,
+      "source_end_frame": 1593,
+      "output_start_frame": 593,
+      "output_end_frame": 656
+    },
+    {
+      "source_clip_id": 38,
+      "source_start_frame": 1593,
+      "source_end_frame": 1676,
+      "output_start_frame": 656,
+      "output_end_frame": 739
+    },
+    {
+      "source_clip_id": 39,
+      "source_start_frame": 1676,
+      "source_end_frame": 1776,
+      "output_start_frame": 739,
+      "output_end_frame": 839
+    },
+    {
+      "source_clip_id": 40,
+      "source_start_frame": 1776,
+      "source_end_frame": 1927,
+      "output_start_frame": 839,
+      "output_end_frame": 990
+    },
+    {
+      "source_clip_id": 41,
+      "source_start_frame": 1927,
+      "source_end_frame": 2104,
+      "output_start_frame": 990,
+      "output_end_frame": 1167
+    },
+    {
+      "source_clip_id": 42,
+      "source_start_frame": 2104,
+      "source_end_frame": 2274,
+      "output_start_frame": 1167,
+      "output_end_frame": 1337
+    },
+    {
+      "source_clip_id": 43,
+      "source_start_frame": 2274,
+      "source_end_frame": 2451,
+      "output_start_frame": 1337,
+      "output_end_frame": 1514
+    },
+    {
+      "source_clip_id": 44,
+      "source_start_frame": 2451,
+      "source_end_frame": 2628,
+      "output_start_frame": 1514,
+      "output_end_frame": 1691
+    },
+    {
+      "source_clip_id": 45,
+      "source_start_frame": 2628,
+      "source_end_frame": 2742,
+      "output_start_frame": 1691,
+      "output_end_frame": 1805
+    },
+    {
+      "source_clip_id": 46,
+      "source_start_frame": 2742,
+      "source_end_frame": 2864,
+      "output_start_frame": 1805,
+      "output_end_frame": 1927
+    },
+    {
+      "source_clip_id": 47,
+      "source_start_frame": 2864,
+      "source_end_frame": 2975,
+      "output_start_frame": 1927,
+      "output_end_frame": 2038
+    },
+    {
+      "source_clip_id": 48,
+      "source_start_frame": 2975,
+      "source_end_frame": 6796,
+      "output_start_frame": 2038,
+      "output_end_frame": 5859
+    },
+    {
+      "source_clip_id": 49,
+      "source_start_frame": 6796,
+      "source_end_frame": 18982,
+      "output_start_frame": 5859,
+      "output_end_frame": 18045
+    }
+  ],
+  "input": "parkour_motion_without_run_pelvis.npz",
+  "input_sha256": "98661099fedbb83c3892f8fed92e621fabe2d75f7a6aba33be5713039fe9041f",
+  "reason": "Reviewed isolated high-platform ascent and descent; preserve continuous stair ascent/descent and flat locomotion."
+}

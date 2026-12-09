@@ -2,8 +2,8 @@ Parkour MJLab
 Copyright 2026 yhx1203
 https://github.com/yhx1203/parkour_mjlab
 
-The project's original code and documentation, and the author-trained PHP and
-PIE checkpoints explicitly listed in logs/LICENSE, are licensed under the Apache
+The project's original code and documentation, and the author-trained PHP
+checkpoints explicitly listed in logs/LICENSE, are licensed under the Apache
 License, Version 2.0. See LICENSE and logs/LICENSE for scope.
 
 Third-party notices
@@ -18,7 +18,7 @@ under Apache-2.0. Its NOTICE contains the following attribution:
 
 Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 
-The PHP and PIE checkpoints listed in logs/LICENSE were trained by yhx1203.
+The PHP checkpoints listed in logs/LICENSE were trained by yhx1203.
 The license for those checkpoints does not relicense upstream motion datasets.
 
 Unitree robot assets
@@ -33,11 +33,11 @@ All rights reserved.
 
 The full G1 license is retained at:
   src/assets/robots/unitree_g1/LICENSE
-  deploy/parkour/sim2sim/assets/unitree_g1/LICENSE
-  deploy/stair/sim2sim/assets/unitree_g1/LICENSE
 
-The stair deployment asset provenance is recorded in:
-  deploy/stair/sim2sim/assets/unitree_g1/ASSET_SOURCE.md
+The CReF deployment tools and v2_model_46000 bundle under deploy/cref
+were ported from yhx1203/stair_mjlab (revision 823a6d5).
+https://github.com/yhx1203/stair_mjlab
+The robot description and meshes are distributed together in robot.zip.
 
 Other third-party components, dependencies, and external datasets remain under
 their respective licenses. This notice does not replace or modify those terms.

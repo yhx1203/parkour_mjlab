@@ -32,6 +32,15 @@ class PIEPPO(PPO):
         }
         self.successor_target_group = successor_target_group
 
+    @staticmethod
+    def construct_algorithm(obs, env, cfg, device):
+        alg = PPO.construct_algorithm(obs, env, cfg, device)
+        group = alg.actor.depth_group
+        alg.storage.observations[group] = alg.storage.observations[group].to(
+            obs[group].dtype
+        )
+        return alg
+
     def act(self, obs):
         """Collect recurrent rollouts without retaining the rollout graph."""
         with torch.no_grad():

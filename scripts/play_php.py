@@ -73,6 +73,14 @@ def run_play(task_id: str, cfg: PlayConfig):
     if cfg.video and checkpoint is None:
         raise ValueError("Video recording requires a trained checkpoint")
     device = cfg.device or ("cuda:0" if torch.cuda.is_available() else "cpu")
+    if checkpoint is not None and task_id == "Unitree-G1-PHP-Student":
+        if (
+            torch.load(checkpoint, map_location="cpu", weights_only=False).get(
+                "php_version"
+            )
+            == 2
+        ):
+            task_id += "-LegacyDepth"
     env_cfg = configure_environment(task_id, cfg)
     agent_cfg = load_rl_cfg(task_id)
     env = ManagerBasedRlEnv(

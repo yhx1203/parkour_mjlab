@@ -3,7 +3,9 @@
 from dataclasses import dataclass, field
 from typing import Literal
 
-from mjlab.rl import RslRlModelCfg, RslRlOnPolicyRunnerCfg, RslRlPpoAlgorithmCfg
+from mjlab.rl import RslRlModelCfg, RslRlPpoAlgorithmCfg
+
+from src.rl.runner import SwanLabRunnerCfg
 
 
 @dataclass
@@ -20,7 +22,7 @@ class PhpDaggerPPOCfg(RslRlPpoAlgorithmCfg):
 
 
 @dataclass
-class PhpStudentRunnerCfg(RslRlOnPolicyRunnerCfg):
+class PhpStudentRunnerCfg(SwanLabRunnerCfg):
     teacher: RslRlModelCfg = field(default_factory=RslRlModelCfg)
     teacher_checkpoint_files: tuple[str, ...] = ()
     """Order: Locomotion, Low-Step, High-Step, Low-Climb, High-Climb; all loaded on every rank."""
@@ -75,7 +77,7 @@ def php_student_runner_cfg():
         num_steps_per_env=24,
         max_iterations=30_000,
         save_interval=500,
-        logger="wandb",
+        swanlab_project="php-student",
         wandb_project="php-student",
         upload_model=False,
     )

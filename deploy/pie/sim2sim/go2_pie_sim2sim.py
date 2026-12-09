@@ -5,22 +5,11 @@ from __future__ import annotations
 
 import argparse
 import math
-import os
 import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
-
-# Renderer backends must be selected before importing MuJoCo.  Validation does
-# not create a GL context, while a headless policy run defaults to EGL.
-os.environ.setdefault("XDG_CACHE_HOME", "/tmp/parkour_mjlab_pie_cache")
-if (
-    "--headless" in sys.argv
-    and "--validate-only" not in sys.argv
-    and "MUJOCO_GL" not in os.environ
-):
-    os.environ["MUJOCO_GL"] = "egl"
 
 import mujoco
 import numpy as np
@@ -30,18 +19,12 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from src.sensors import cref_depth  # noqa: E402
+from deploy.depth_camera import OpticalDepthCamera, add_cref_camera  # noqa: E402
 from deploy.pie.sim2sim.contract import (  # noqa: E402
     ACTION_SCALE,
     ACTUATED_JOINT_NAMES,
     DEFAULT_JOINT_POS,
-    DEPTH_CAMERA_POS,
-    DEPTH_CAMERA_QUAT,
-    DEPTH_FOVY_DEG,
-    DEPTH_HEIGHT,
-    DEPTH_MAX_M,
-    DEPTH_MIN_M,
-    DEPTH_RAW_WIDTH,
-    DEPTH_UPDATE_PERIOD_STEPS,
     JOINT_ARMATURE,
     JOINT_DAMPING,
     JOINT_EFFORT_LIMIT,
@@ -50,10 +33,8 @@ from deploy.pie.sim2sim.contract import (  # noqa: E402
     OBS_DIM,
     PHYSICS_DT,
     PHYSICS_STEPS_PER_CONTROL,
-    DepthHistory,
     ProprioHistory,
     build_proprioception,
-    preprocess_depth_z,
 )
 from deploy.pie.sim2sim.gamepad import (  # noqa: E402
     GAMEPAD_AXIS,
@@ -72,16 +53,14 @@ GO2_XML = REPO_ROOT / "src/assets/robots/unitree_go2/xmls/go2.xml"
 STAIRS_SCENE_XML = Path(__file__).resolve().parent / "assets/scene_stairs.xml"
 DEPTH_CAMERA_NAME = "front_depth"
 DEPTH_CAMERA_VISUAL_NAME = "front_depth_camera_visual"
-# Match the Stair camera shell: a 9.0 cm-wide, 3.6 cm-high, 2.4 cm-deep black
+# Match the CReF camera shell: a 9.0 cm-wide, 3.6 cm-high, 2.4 cm-deep black
 # cuboid. Go2's camera frame swaps the horizontal/vertical axes relative to the
 # G1 reference, so its local X half-size is the longer one. Its front face is
 # 1 mm behind the optical center along camera-local +Z.
 DEPTH_CAMERA_VISUAL_SIZE = (0.045, 0.018, 0.012)
-DEPTH_CAMERA_VISUAL_POS = (0.332784, 0.0, 0.074446)
 DEPTH_CAMERA_VISUAL_RGBA = (0.0, 0.0, 0.0, 1.0)
 DEPTH_CAMERA_VISUAL_GROUP = 2
 DEPTH_RENDER_NEAR_M = 0.001
-DEPTH_BACKGROUND_FAR_FRACTION = 0.99
 REFERENCE_STEP_HEIGHT = 0.12
 REFERENCE_STEP_WIDTH = 0.30
 REFERENCE_NUM_STEPS = 6
@@ -398,17 +377,21 @@ def build_model(
         raise ValueError("Go2 model is missing body 'base_link'.")
     if spec.camera(DEPTH_CAMERA_NAME) is not None:
         raise ValueError(f"Go2 model already defines camera {DEPTH_CAMERA_NAME!r}.")
-    base.add_camera(
-        name=DEPTH_CAMERA_NAME,
-        pos=DEPTH_CAMERA_POS,
-        quat=DEPTH_CAMERA_QUAT,
-        fovy=DEPTH_FOVY_DEG,
+    camera = add_cref_camera(
+        base, DEPTH_CAMERA_NAME, cref_depth.GO2_POS, cref_depth.GO2_QUAT
     )
+    offset = np.empty(3)
+    mujoco.mju_rotVecQuat(
+        offset,
+        np.array((0.0, 0.0, DEPTH_CAMERA_VISUAL_SIZE[2] + 0.001)),
+        camera.quat,
+    )
+    visual_pos = camera.pos + offset
     base.add_geom(
         name=DEPTH_CAMERA_VISUAL_NAME,
         type=mujoco.mjtGeom.mjGEOM_BOX,
-        pos=DEPTH_CAMERA_VISUAL_POS,
-        quat=DEPTH_CAMERA_QUAT,
+        pos=visual_pos,
+        quat=camera.quat,
         size=DEPTH_CAMERA_VISUAL_SIZE,
         rgba=DEPTH_CAMERA_VISUAL_RGBA,
         contype=0,
@@ -487,24 +470,22 @@ def build_model(
         model, mujoco.mjtObj.mjOBJ_GEOM, DEPTH_CAMERA_VISUAL_NAME
     )
     base_body_id = _name_to_id(model, mujoco.mjtObj.mjOBJ_BODY, "base_link")
-    if not np.allclose(model.cam_pos[camera_id], DEPTH_CAMERA_POS, atol=1.0e-12):
+    if not np.allclose(model.cam_pos[camera_id], camera.pos, atol=1.0e-12):
         raise ValueError("Compiled camera position does not match PIE.")
-    if not np.allclose(model.cam_quat[camera_id], DEPTH_CAMERA_QUAT, atol=1.0e-7):
+    if not np.allclose(model.cam_quat[camera_id], camera.quat, atol=1.0e-7):
         raise ValueError("Compiled camera orientation does not match PIE.")
-    if not math.isclose(
-        float(model.cam_fovy[camera_id]), DEPTH_FOVY_DEG, abs_tol=1.0e-10
-    ):
+    if not math.isclose(float(model.cam_fovy[camera_id]), cref_depth.FOV_Y, abs_tol=3e-6):
         raise ValueError("Compiled camera FOV does not match PIE.")
     camera_visual_matches = (
         int(model.geom_bodyid[camera_visual_id]) == base_body_id
         and int(model.geom_type[camera_visual_id]) == int(mujoco.mjtGeom.mjGEOM_BOX)
         and np.allclose(
             model.geom_pos[camera_visual_id],
-            DEPTH_CAMERA_VISUAL_POS,
+            visual_pos,
             atol=1.0e-12,
         )
         and np.allclose(
-            model.geom_quat[camera_visual_id], DEPTH_CAMERA_QUAT, atol=1.0e-7
+            model.geom_quat[camera_visual_id], camera.quat, atol=1.0e-7
         )
         and np.allclose(
             model.geom_size[camera_visual_id],
@@ -582,58 +563,14 @@ def build_observation(
     )
 
 
-class DepthCamera:
-    """Native MuJoCo optical-Z renderer matching the raw PIE camera."""
-
-    def __init__(self, model: mujoco.MjModel, camera_id: int) -> None:
-        self._model = model
-        self._camera_id = camera_id
-        self._renderer = mujoco.Renderer(
-            model, height=DEPTH_HEIGHT, width=DEPTH_RAW_WIDTH
-        )
-        self._renderer.enable_depth_rendering()
-        self._scene_option = mujoco.MjvOption()
-        self._scene_option.geomgroup[:] = 0
-        self._scene_option.geomgroup[:3] = 1
-        self._renderer.scene.flags[mujoco.mjtRndFlag.mjRND_SHADOW] = 0
-        self._renderer.scene.flags[mujoco.mjtRndFlag.mjRND_REFLECTION] = 0
-        self._far_clip = float(model.vis.map.zfar * model.stat.extent)
-        near_clip = float(model.vis.map.znear * model.stat.extent)
-        if not 0.0 < near_clip < DEPTH_MIN_M:
-            raise ValueError(
-                f"Depth near plane {near_clip} must be below {DEPTH_MIN_M}."
-            )
-        if self._far_clip * DEPTH_BACKGROUND_FAR_FRACTION <= DEPTH_MAX_M:
-            raise ValueError("Depth far plane does not exceed the PIE cutoff.")
-
-    def capture(self, data: mujoco.MjData) -> np.ndarray:
-        self._renderer.update_scene(
-            data, camera=self._camera_id, scene_option=self._scene_option
-        )
-        depth = np.asarray(self._renderer.render(), dtype=np.float32)
-        if depth.shape != (DEPTH_HEIGHT, DEPTH_RAW_WIDTH):
-            raise ValueError(f"Rendered depth has invalid shape {depth.shape}.")
-        misses = (
-            ~np.isfinite(depth)
-            | (depth <= 0.0)
-            | (depth >= self._far_clip * DEPTH_BACKGROUND_FAR_FRACTION)
-        )
-        result = depth.copy()
-        result[misses] = 0.0
-        return np.ascontiguousarray(result, dtype=np.float32)
-
-    def close(self) -> None:
-        self._renderer.close()
-
-
 def _colorize_depth(depth_z: np.ndarray) -> np.ndarray:
     """Convert metric optical-Z to RGB (near=warm, far=cool, miss=black)."""
     depth = np.asarray(depth_z, dtype=np.float32)
-    if depth.shape != (DEPTH_HEIGHT, DEPTH_RAW_WIDTH):
+    if depth.shape != cref_depth.RAW_HW:
         raise ValueError(f"Cannot display depth with shape {depth.shape}.")
     valid = np.isfinite(depth) & (depth > 0.0)
     normalized = np.clip(
-        np.nan_to_num(depth / DEPTH_MAX_M, nan=1.0, posinf=1.0, neginf=0.0),
+        np.nan_to_num(depth / cref_depth.MAX_METRES, nan=1.0, posinf=1.0, neginf=0.0),
         0.0,
         1.0,
     )
@@ -712,7 +649,7 @@ class Sim2SimRuntime:
         bindings: ModelBindings,
         data: mujoco.MjData,
         policy: PieOnnxPolicy,
-        camera: DepthCamera,
+        camera: OpticalDepthCamera,
         command: VelocityCommand,
         gamepad: GamepadVelocityController | None = None,
     ) -> None:
@@ -725,7 +662,7 @@ class Sim2SimRuntime:
         self.gamepad = gamepad
         self.last_action = np.zeros(NUM_ACTIONS, dtype=np.float32)
         self.proprio_history = ProprioHistory()
-        self.depth_history = DepthHistory()
+        self.depth_history = cref_depth.CReFDepthHistory()
         self.control_step = 0
         self.latest_raw_depth: np.ndarray | None = None
 
@@ -750,10 +687,9 @@ class Sim2SimRuntime:
         if self.command.reset_requested:
             self.reset()
 
-        if self.control_step % DEPTH_UPDATE_PERIOD_STEPS == 0:
-            raw_depth = self.camera.capture(self.data)
-            self.latest_raw_depth = raw_depth
-            self.depth_history.append(preprocess_depth_z(raw_depth))
+        mujoco.mj_forward(self.model, self.data)
+        self.latest_raw_depth = self.camera.capture(self.data)
+        depth_input = self.depth_history.push(self.latest_raw_depth)
 
         observation = build_observation(
             self.data,
@@ -765,7 +701,7 @@ class Sim2SimRuntime:
         action = self.policy(
             observation,
             self.proprio_history.array,
-            self.depth_history.array,
+            depth_input,
         )
         target = DEFAULT_JOINT_POS + ACTION_SCALE * action
         if not np.all(np.isfinite(target)):
@@ -782,7 +718,9 @@ class Sim2SimRuntime:
 
 
 def validate_runtime_contract(
-    model: mujoco.MjModel, bindings: ModelBindings, data: mujoco.MjData
+    model: mujoco.MjModel,
+    bindings: ModelBindings,
+    data: mujoco.MjData,
 ) -> None:
     observation = build_observation(
         data,
@@ -793,17 +731,16 @@ def validate_runtime_contract(
     proprio_history = ProprioHistory()
     proprio_history.append(observation)
     synthetic_depth = np.full(
-        (DEPTH_HEIGHT, DEPTH_RAW_WIDTH), DEPTH_MAX_M, dtype=np.float32
+        cref_depth.RAW_HW, cref_depth.MAX_METRES, dtype=np.float32
     )
-    depth_history = DepthHistory()
-    depth_history.append(preprocess_depth_z(synthetic_depth))
+    depth_input = cref_depth.CReFDepthHistory().push(synthetic_depth)
     if observation.shape != (OBS_DIM,):
         raise AssertionError("Observation contract validation failed.")
     print(
         "[OK] PIE native sim2sim contract: "
         f"nq/nv/nu={model.nq}/{model.nv}/{model.nu}, "
         f"obs={observation.shape}, history={proprio_history.array.shape}, "
-        f"depth={depth_history.array.shape}, camera_fovy={DEPTH_FOVY_DEG:.6f}deg, "
+        f"depth={depth_input.shape}, camera_fovy={model.cam_fovy[bindings.camera_id]:.6f}deg, "
         f"spawn_ground_z={bindings.spawn_ground_height:.3f}m"
     )
 
@@ -903,7 +840,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--show-depth",
         action="store_true",
-        help="Overlay the raw 60x106 optical-Z frame in the native viewer.",
+        help="Overlay the raw 36x64 optical-Z frame in the native viewer.",
     )
     parser.add_argument("--duration", type=float, default=20.0)
     parser.add_argument("--realtime", action="store_true")
@@ -940,14 +877,15 @@ def main() -> None:
             "--show-depth requires the native viewer; do not combine it with "
             "--headless or --validate-only."
         )
-    if (
-        args.headless
-        and not args.validate_only
-        and os.environ.get("MUJOCO_GL") == "disable"
-    ):
-        raise RuntimeError(
-            "Headless depth rendering cannot use MUJOCO_GL=disable; use egl or unset it."
-        )
+    policy = None
+    if args.checkpoint_file:
+        onnx_path, checkpoint_path = resolve_onnx_path(args.checkpoint_file)
+        if checkpoint_path is not None:
+            print(
+                f"[INFO] Using sibling ONNX export for {checkpoint_path.name}: {onnx_path}"
+            )
+        policy = PieOnnxPolicy(onnx_path, provider=args.provider)
+        print(f"[INFO] ONNX={onnx_path}, providers={policy.providers}")
 
     model, bindings = build_model(
         args.terrain,
@@ -960,14 +898,7 @@ def main() -> None:
     if args.validate_only:
         return
 
-    assert args.checkpoint_file is not None
-    onnx_path, checkpoint_path = resolve_onnx_path(args.checkpoint_file)
-    if checkpoint_path is not None:
-        print(
-            f"[WARN] Using sibling ONNX export for {checkpoint_path.name}: {onnx_path}"
-        )
-    policy = PieOnnxPolicy(onnx_path, provider=args.provider)
-    print(f"[INFO] ONNX={onnx_path}, providers={policy.providers}")
+    assert policy is not None
     command = VelocityCommand(args.lin_vel_x, args.ang_vel_z)
     gamepad = None
     camera = None
@@ -983,7 +914,7 @@ def main() -> None:
                 "[INFO] Gamepad controls: left-stick up=forward, "
                 "right-stick left/right=yaw, A=stop, Start=reset."
             )
-        camera = DepthCamera(model, bindings.camera_id)
+        camera = OpticalDepthCamera(model, bindings.camera_id)
         runtime = Sim2SimRuntime(
             model, bindings, data, policy, camera, command, gamepad=gamepad
         )

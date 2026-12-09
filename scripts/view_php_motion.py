@@ -17,7 +17,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DATA = ROOT / "src/assets/motions/php_motion"
-ROBOT_XML = ROOT / "src/assets/robots/unitree_g1/xmls/g1_29dof_spherehand.xml"
+ROBOT_XML = ROOT / "src/assets/robots/unitree_g1/xmls/g1_sphere.xml"
 
 
 @dataclass
